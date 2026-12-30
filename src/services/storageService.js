@@ -2,7 +2,9 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { Readable } from 'stream';
 import mongoose from 'mongoose';
+import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env.js';
 
 const DIRS = {
@@ -12,6 +14,21 @@ const DIRS = {
 };
 
 const GRIDFS_BUCKET_NAME = 'stu_survey_media';
+
+function ensureCloudinaryConfigured() {
+  const { cloudName, apiKey, apiSecret } = env.cloudinary;
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new Error(
+      'Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are required.'
+    );
+  }
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
+}
 
 function getGridFSBucket() {
   if (!mongoose.connection?.db) {
@@ -79,7 +96,40 @@ export async function saveBufferToStorage({
   driver = env.storageDriver,
 }) {
   const ext = extensionFromMime(mimeType, originalName);
-  const storedName = `${crypto.randomUUID()}${ext}`;
+  const uuid = crypto.randomUUID();
+  const storedName = `${uuid}${ext}`;
+
+  if (driver === 'cloudinary') {
+    ensureCloudinaryConfigured();
+    const resourceType =
+      category === 'voice' ? 'video' : category === 'screenshot' ? 'image' : 'auto';
+
+    const result = await new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder: `stu-survey/${category}`,
+          public_id: uuid,
+          resource_type: resourceType,
+          type: 'authenticated',
+          overwrite: true,
+        },
+        (err, res) => {
+          if (err) reject(err);
+          else resolve(res);
+        }
+      );
+      uploadStream.end(buffer);
+    });
+
+    return {
+      storageDriver: 'cloudinary',
+      storedName,
+      storagePath: '',
+      gridfsFileId: null,
+      cloudinaryPublicId: result.public_id,
+      cloudinaryResourceType: result.resource_type || resourceType,
+    };
+  }
 
   if (driver === 'gridfs') {
     const bucket = getGridFSBucket();
@@ -99,6 +149,8 @@ export async function saveBufferToStorage({
       storedName,
       storagePath: '',
       gridfsFileId: uploadStream.id,
+      cloudinaryPublicId: '',
+      cloudinaryResourceType: '',
     };
   }
 
@@ -111,6 +163,8 @@ export async function saveBufferToStorage({
     storedName,
     storagePath,
     gridfsFileId: null,
+    cloudinaryPublicId: '',
+    cloudinaryResourceType: '',
   };
 }
 
@@ -128,7 +182,28 @@ export async function removeStoredFile(fileRecordOrPath) {
     return;
   }
 
-  const { storageDriver, storagePath, gridfsFileId } = fileRecordOrPath;
+  const {
+    storageDriver,
+    storagePath,
+    gridfsFileId,
+    cloudinaryPublicId,
+    cloudinaryResourceType,
+  } = fileRecordOrPath;
+
+  if (storageDriver === 'cloudinary' && cloudinaryPublicId) {
+    try {
+      ensureCloudinaryConfigured();
+      await cloudinary.uploader.destroy(cloudinaryPublicId, {
+        resource_type: cloudinaryResourceType || 'image',
+        type: 'authenticated',
+        invalidate: true,
+      });
+    } catch (err) {
+      console.warn('[Storage] Failed to delete Cloudinary asset:', cloudinaryPublicId, err.message);
+    }
+    return;
+  }
+
   if (storageDriver === 'gridfs' && gridfsFileId) {
     try {
       const bucket = getGridFSBucket();
@@ -149,7 +224,16 @@ export async function removeStoredFile(fileRecordOrPath) {
 export async function streamProtectedMedia(
   req,
   res,
-  { storageDriver = 'local', storagePath, gridfsFileId, mimeType, originalName, download = false }
+  {
+    storageDriver = 'local',
+    storagePath,
+    gridfsFileId,
+    cloudinaryPublicId,
+    cloudinaryResourceType,
+    mimeType,
+    originalName,
+    download = false,
+  }
 ) {
   const safeFilename = (originalName || 'media').replace(/["\r\n]/g, '_');
 
@@ -160,6 +244,56 @@ export async function streamProtectedMedia(
     'Content-Disposition',
     download ? `attachment; filename="${safeFilename}"` : `inline; filename="${safeFilename}"`
   );
+
+  if (storageDriver === 'cloudinary' && cloudinaryPublicId) {
+    ensureCloudinaryConfigured();
+    const resType = cloudinaryResourceType || 'image';
+    const ext = path.extname(safeFilename).replace('.', '') || '';
+
+    const signedDeliveryUrl = cloudinary.url(cloudinaryPublicId, {
+      resource_type: resType,
+      type: 'authenticated',
+      sign_url: true,
+      secure: true,
+      ...(ext && resType !== 'raw' ? { format: ext } : {}),
+    });
+
+    const upstreamHeaders = {};
+    if (req.headers.range && !download) {
+      upstreamHeaders.Range = req.headers.range;
+    }
+
+    let upstream = await fetch(signedDeliveryUrl, { headers: upstreamHeaders });
+
+    // Fallback to authenticated API download URL if direct CDN delivery returns 401/404
+    if (!upstream.ok && upstream.status !== 206) {
+      const apiDownloadUrl = cloudinary.utils.private_download_url(cloudinaryPublicId, ext, {
+        resource_type: resType,
+        type: 'authenticated',
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+      });
+      upstream = await fetch(apiDownloadUrl, { headers: upstreamHeaders });
+    }
+
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(404).json({ error: 'Media asset not found in Cloudinary.' });
+    }
+
+    res.status(upstream.status);
+    const contentLength = upstream.headers.get('content-length');
+    const contentRange = upstream.headers.get('content-range');
+    const acceptRanges = upstream.headers.get('accept-ranges');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+    if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+
+    if (upstream.body) {
+      Readable.fromWeb(upstream.body).pipe(res);
+    } else {
+      res.end();
+    }
+    return;
+  }
 
   if (storageDriver === 'gridfs' && gridfsFileId) {
     const bucket = getGridFSBucket();
@@ -188,7 +322,6 @@ export async function streamProtectedMedia(
         'Content-Length': chunkSize,
         'Content-Type': mimeType || 'application/octet-stream',
       });
-      // GridFS openDownloadStream treats end as exclusive
       bucket.openDownloadStream(objId, { start, end: end + 1 }).pipe(res);
       return;
     }

@@ -37,7 +37,7 @@ const uploadedFileSchema = new mongoose.Schema(
     },
     storageDriver: {
       type: String,
-      enum: ['local', 'gridfs'],
+      enum: ['local', 'gridfs', 'cloudinary'],
       default: 'local',
     },
     storagePath: {
@@ -48,6 +48,14 @@ const uploadedFileSchema = new mongoose.Schema(
     gridfsFileId: {
       type: mongoose.Schema.Types.ObjectId,
       default: null,
+    },
+    cloudinaryPublicId: {
+      type: String,
+      default: '',
+    },
+    cloudinaryResourceType: {
+      type: String,
+      default: 'image',
     },
     mimeType: {
       type: String,

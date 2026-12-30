@@ -132,6 +132,11 @@ export async function getOverviewAnalytics() {
     learningResponses,
     challengeResponses,
     supportResponses,
+    phoneResponses,
+    socialResponses,
+    topAppsResponses,
+    realisticTimeResponses,
+    honestStatements,
   ] = await Promise.all([
     Student.countDocuments(),
     SurveySubmission.countDocuments(),
@@ -150,7 +155,17 @@ export async function getOverviewAnalytics() {
     getTagResponses('learning_activities', 'q_learning_activities'),
     getTagResponses('challenges', 'q_ch_biggest_challenges'),
     getTagResponses('expected_support', 'q_sup_facilities'),
+    getTagResponses('daily_phone_hours', 'q_dw_phone_daily'),
+    getTagResponses('social_media_hours', 'q_dw_social_daily'),
+    getTagResponses('most_used_apps', 'q_dw_most_used_apps'),
+    getTagResponses('realistic_career_time', 'q_tm_realistic_daily'),
+    summarizeTextResponses('honest_problem_statement', 'q_ch_honest_problem'),
   ]);
+
+  const phoneSummary = summarizeDurationResponses(phoneResponses);
+  const socialSummary = summarizeDurationResponses(socialResponses);
+  const careerTimeSummary = summarizeDurationResponses(realisticTimeResponses);
+  const topAppsSummary = summarizeChoiceResponses(topAppsResponses);
 
   return {
     kpis: {
@@ -169,6 +184,13 @@ export async function getOverviewAnalytics() {
     currentLearningStatus: summarizeChoiceResponses(learningResponses),
     topChallenges: summarizeChoiceResponses(challengeResponses),
     expectedSupport: summarizeChoiceResponses(supportResponses),
+    wellbeingSnapshot: {
+      avgPhoneTime: phoneSummary.averageFormatted,
+      avgSocialTime: socialSummary.averageFormatted,
+      avgCareerTime: careerTimeSummary.averageFormatted,
+      topApps: topAppsSummary.items.slice(0, 5),
+    },
+    recentReflections: honestStatements.slice(0, 4),
     recentSubmissions: recentSubmissions.map((sub) => ({
       _id: sub._id,
       studentId: sub.studentId?._id || null,

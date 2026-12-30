@@ -23,13 +23,22 @@ export const env = {
   maxScreenshotSizeMB: Number(process.env.MAX_SCREENSHOT_SIZE_MB) || 5,
   maxAudioSizeMB: Number(process.env.MAX_AUDIO_SIZE_MB) || 15,
   maxFileSizeMB: Number(process.env.MAX_FILE_SIZE_MB) || 10,
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+  },
   storageDriver:
     process.env.STORAGE_DRIVER ||
-    (process.env.NODE_ENV === 'production' ||
-    Boolean(process.env.RENDER) ||
-    (process.env.MONGODB_URI || '').startsWith('mongodb+srv://')
-      ? 'gridfs'
-      : 'local'),
+    (process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+      ? 'cloudinary'
+      : process.env.NODE_ENV === 'production' ||
+          Boolean(process.env.RENDER) ||
+          (process.env.MONGODB_URI || '').startsWith('mongodb+srv://')
+        ? 'gridfs'
+        : 'local'),
   storageRoot: path.join(serverRoot, 'storage'),
   clientDistPath: path.resolve(serverRoot, '..', 'client', 'dist'),
 };

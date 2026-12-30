@@ -10,7 +10,13 @@ services:
       - key: NODE_ENV
         value: production
       - key: STORAGE_DRIVER
-        value: gridfs
+        value: cloudinary
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
