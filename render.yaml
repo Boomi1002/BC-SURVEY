@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: stu-survey-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_DRIVER
+        value: gridfs
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        value: https://creative-monstera-65878f.netlify.app
+      - key: ADMIN_SEED_EMAIL
+        value: admin@campuscareer.edu
+      - key: ADMIN_SEED_PASSWORD
+        sync: false
+      - key: ADMIN_SEED_NAME
+        value: Lead Career Administrator
+      - key: TELEGRAM_INVITE_URL
+        value: https://t.me/+QG-d1IOJ6OU1M2I1
+
