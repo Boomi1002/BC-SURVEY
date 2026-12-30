@@ -1,5 +1,7 @@
 node_modules/
 .env
+.env.*
+!.env.example
 storage/screenshots/*
 storage/files/*
 storage/voice/*
@@ -7,4 +9,4 @@ storage/voice/*
 !storage/files/.gitkeep
 !storage/voice/.gitkeep
 *.log
-
+tmp-mongodb/
