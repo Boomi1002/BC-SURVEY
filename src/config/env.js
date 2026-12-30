@@ -25,7 +25,11 @@ export const env = {
   maxFileSizeMB: Number(process.env.MAX_FILE_SIZE_MB) || 10,
   storageDriver:
     process.env.STORAGE_DRIVER ||
-    (process.env.NODE_ENV === 'production' ? 'gridfs' : 'local'),
+    (process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.RENDER) ||
+    (process.env.MONGODB_URI || '').startsWith('mongodb+srv://')
+      ? 'gridfs'
+      : 'local'),
   storageRoot: path.join(serverRoot, 'storage'),
   clientDistPath: path.resolve(serverRoot, '..', 'client', 'dist'),
 };
